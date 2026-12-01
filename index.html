@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1d3b5c">
+<title>현장 보드판 카메라</title>
+<style>
+:root{--bg:#f2f4f7;--card:#fff;--ink:#16202b;--sub:#5b6775;--line:#d5dbe2;--pri:#1d3b5c;--acc:#e8732a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif}
+header{background:var(--pri);color:#fff;padding:14px 16px;font-weight:700;font-size:18px;position:sticky;top:0;z-index:5}
+main{max-width:640px;margin:0 auto;padding:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+.row{display:grid;grid-template-columns:64px minmax(0,1fr);align-items:center;gap:8px;margin-bottom:8px}
+.row label{font-weight:700;color:var(--sub)}
+input,select{width:100%;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);min-height:44px}
+input:focus,select:focus{outline:2px solid var(--acc);border-color:var(--acc)}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+button{font-size:16px;font-weight:700;min-height:52px;border:0;border-radius:10px;cursor:pointer}
+.b1{background:var(--acc);color:#fff}.b2{background:var(--pri);color:#fff}.b3{background:#e4e9ef;color:var(--ink)}
+button:disabled{opacity:.4}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}
+.opts label{font-size:13px;color:var(--sub);display:block;margin-bottom:2px}
+#pv{width:100%;display:block;border-radius:8px;background:#ddd}
+.empty{padding:40px 10px;text-align:center;color:var(--sub);border:2px dashed var(--line);border-radius:8px}
+.fname{font-size:14px;color:var(--sub);margin:8px 0;word-break:break-all}
+.fname b{color:var(--ink)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#16202b;color:#fff;padding:10px 18px;border-radius:20px;font-size:15px;opacity:0;transition:opacity .25s;pointer-events:none}
+.toast.on{opacity:1}
+.hint{font-size:13px;color:var(--sub);margin:6px 0 0}
+</style>
+</head>
+<body>
+<header>📷 현장 보드판 카메라</header>
+<main>
+  <div class="card">
+    <div class="row"><label for="f0">공사명</label><input id="f0" list="l0" placeholder="(선택)"></div>
+    <div class="row"><label for="f1">공종</label><input id="f1" list="l1" placeholder="예: 보수"></div>
+    <div class="row"><label for="f2">위치</label><input id="f2" list="l2" placeholder="예: 301동 1-2라인"></div>
+    <div class="row"><label for="f3">내용</label><input id="f3" list="l3" placeholder="예: 옥상 벽면 균열"></div>
+    <div class="row"><label for="f4">일자</label><input id="f4" type="date"></div>
+    <p class="hint">입력값은 이 휴대폰에 기억되고, 칸을 누르면 최근 입력이 목록으로 나옵니다.</p>
+  </div>
+
+  <div class="card">
+    <div class="btns">
+      <button class="b1" id="cam">📸 사진 촬영</button>
+      <button class="b3" id="gal">🖼 앨범에서 선택</button>
+    </div>
+    <input id="inCam" type="file" accept="image/*" capture="environment" hidden>
+    <input id="inGal" type="file" accept="image/*" hidden>
+  </div>
+
+  <div class="card">
+    <div id="empty" class="empty">사진을 촬영하면 여기에 보드판이 들어간 미리보기가 나옵니다.</div>
+    <canvas id="pv" hidden></canvas>
+    <div class="fname">저장 파일명: <b id="fn">-</b></div>
+    <div class="btns">
+      <button class="b2" id="save" disabled>💾 저장</button>
+      <button class="b3" id="share" disabled>📤 공유</button>
+    </div>
+    <div class="opts">
+      <div><label for="pos">보드판 위치</label>
+        <select id="pos"><option value="bl">왼쪽 아래</option><option value="br">오른쪽 아래</option><option value="tl">왼쪽 위</option><option value="tr">오른쪽 위</option></select></div>
+      <div><label for="sz">보드판 크기</label>
+        <select id="sz"><option value="0.36">작게</option><option value="0.46" selected>보통</option><option value="0.58">크게</option></select></div>
+    </div>
+  </div>
+</main>
+<datalist id="l0"></datalist><datalist id="l1"></datalist><datalist id="l2"></datalist><datalist id="l3"></datalist>
+<div class="toast" id="toast"></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const F = ['f0','f1','f2','f3','f4'].map($);
+const LABELS = ['공사명','공종','위치','내용','일자'];
+const KEY = 'boardcam_v1';
+let img = null, store = {};
+
+const load = () => { try { store = JSON.parse(localStorage.getItem(KEY)) || {}; } catch(e) { store = {}; } };
+const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch(e) {} };
+const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0,10); };
+const esc = s => s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('on'); clearTimeout(toast.h); toast.h=setTimeout(()=>t.classList.remove('on'),2000); }
+
+function fillLists(){
+  const seed2 = Array.from({length:13},(_,i)=>`${301+i}동`);
+  [0,1,2,3].forEach(i=>{
+    let items = (store.hist && store.hist[i]) || [];
+    if(i===2) items = items.concat(seed2.filter(s=>!items.includes(s)));
+    $('l'+i).innerHTML = items.map(v=>`<option value="${esc(v)}">`).join('');
+  });
+}
+
+function remember(){
+  store.last = F.slice(0,4).map(f=>f.value);
+  store.hist = store.hist || [[],[],[],[]];
+  [0,1,2,3].forEach(i=>{
+    const v = F[i].value.trim(); if(!v) return;
+    const h = store.hist[i].filter(x=>x!==v); h.unshift(v); store.hist[i] = h.slice(0,30);
+  });
+  store.pos = $('pos').value; store.sz = $('sz').value;
+  persist(); fillLists();
+}
+
+function dateText(){ const v=F[4].value; return v ? v.replace(/-/g,'.') : ''; }
+
+function fileName(){
+  let n = F[3].value.trim().replace(/[\\/:*?"<>|\r\n]+/g,' ').replace(/\s+/g,' ').trim();
+  if(!n){ const d=new Date(); n='사진_'+today().replace(/-/g,'')+'_'+String(d.getHours()).padStart(2,'0')+String(d.getMinutes()).padStart(2,'0')+String(d.getSeconds()).padStart(2,'0'); }
+  return n.slice(0,100) + '.jpg';
+}
+
+function render(){
+  $('fn').textContent = fileName();
+  if(!img) return;
+  const cv = $('pv'), MAX = 4032;
+  let W = img.naturalWidth, H = img.naturalHeight;
+  const k = Math.min(1, MAX/Math.max(W,H)); W = Math.round(W*k); H = Math.round(H*k);
+  cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  g.drawImage(img,0,0,W,H);
+
+  // 보드판
+  const bw = Math.round(Math.min(W,H) * parseFloat($('sz').value));
+  const rh = Math.round(bw * 0.115), bh = rh * 5, lw = Math.round(bw * 0.3);
+  const lt = Math.max(1, Math.round(bw/280));
+  const pos = $('pos').value;
+  const x = pos[1]==='l' ? 0 : W - bw, y = pos[0]==='b' ? H - bh : 0;
+  g.fillStyle = '#fff'; g.fillRect(x,y,bw,bh);
+  g.strokeStyle = '#222'; g.lineWidth = lt;
+  const vals = [F[0].value, F[1].value, F[2].value, F[3].value, dateText()];
+  const font = '"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif';
+  g.textBaseline = 'middle';
+  for(let i=0;i<5;i++){
+    const ry = y + i*rh;
+    g.strokeRect(x+lt/2, ry+lt/2, lw, rh);
+    g.strokeRect(x+lw+lt/2, ry+lt/2, bw-lw-lt, rh);
+    g.fillStyle = '#111';
+    let fs = Math.round(rh*0.52);
+    g.font = `600 ${fs}px ${font}`;
+    g.textAlign = 'center';
+    g.fillText(LABELS[i], x + lw/2, ry + rh/2 + lt);
+    // 값: 칸에 맞게 글자 크기 줄임
+    const maxw = bw - lw - rh*0.5;
+    g.textAlign = 'left';
+    g.font = `700 ${fs}px ${font}`;
+    while(fs > 8 && g.measureText(vals[i]).width > maxw){ fs--; g.font = `700 ${fs}px ${font}`; }
+    g.fillText(vals[i], x + lw + rh*0.25, ry + rh/2 + lt);
+  }
+  cv.hidden = false; $('empty').hidden = true;
+  $('save').disabled = false;
+  $('share').disabled = !(navigator.canShare);
+}
+
+function openFile(file){
+  if(!file) return;
+  const url = URL.createObjectURL(file);
+  const im = new Image();
+  im.onload = () => { img = im; render(); remember(); };
+  im.onerror = () => toast('사진을 열 수 없습니다');
+  im.src = url;
+}
+
+function toBlob(){ return new Promise(r => $('pv').toBlob(r, 'image/jpeg', 0.92)); }
+
+async function save(){
+  remember();
+  const blob = await toBlob(), name = fileName();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
+  toast('저장: ' + name);
+}
+
+async function share(){
+  remember();
+  const blob = await toBlob(), name = fileName();
+  const file = new File([blob], name, {type:'image/jpeg'});
+  try{
+    if(navigator.canShare && navigator.canShare({files:[file]})) await navigator.share({files:[file], title:name});
+    else toast('이 브라우저는 공유를 지원하지 않습니다');
+  }catch(e){ if(e.name!=='AbortError') toast('공유 실패'); }
+}
+
+// 초기화
+load();
+if(store.last) store.last.forEach((v,i)=>F[i].value=v||'');
+F[4].value = today();
+if(store.pos) $('pos').value = store.pos;
+if(store.sz) $('sz').value = store.sz;
+fillLists(); render();
+
+$('cam').onclick = () => $('inCam').click();
+$('gal').onclick = () => $('inGal').click();
+$('inCam').onchange = e => { openFile(e.target.files[0]); e.target.value=''; };
+$('inGal').onchange = e => { openFile(e.target.files[0]); e.target.value=''; };
+F.forEach(f => f.addEventListener('input', render));
+$('pos').onchange = render; $('sz').onchange = render;
+$('save').onclick = save; $('share').onclick = share;
+}
+</script>
+</body>
+</html>
