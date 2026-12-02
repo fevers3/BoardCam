@@ -154,6 +154,7 @@ function render(){
   cv.hidden = false; $('empty').hidden = true;
   $('save').disabled = false;
   $('share').disabled = !(navigator.canShare);
+  prep();
 }
 
 function openFile(file){
@@ -167,7 +168,22 @@ function openFile(file){
 
 function toBlob(){ return new Promise(r => $('pv').toBlob(r, 'image/jpeg', 0.92)); }
 
+// 아이폰: 공유창은 버튼 누른 즉시 열어야 하므로 파일을 미리 만들어 둠
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+let cached = null, prepT = null;
+function prep(){
+  cached = null; clearTimeout(prepT);
+  prepT = setTimeout(()=>{ const n=fileName(); $('pv').toBlob(b=>{ if(b) cached=new File([b], n, {type:'image/jpeg'}); }, 'image/jpeg', 0.92); }, 300);
+}
+
+function shareNow(){
+  if(!cached){ toast('사진 준비 중… 잠시 후 다시 눌러주세요'); return; }
+  remember();
+  navigator.share({files:[cached]}).catch(e=>{ if(e.name!=='AbortError') toast('공유 실패: '+e.message); });
+}
+
 async function save(){
+  if(IOS && navigator.canShare){ shareNow(); return; }
   remember();
   const blob = await toBlob(), name = fileName();
   const a = document.createElement('a');
@@ -178,6 +194,7 @@ async function save(){
 }
 
 async function share(){
+  if(IOS){ shareNow(); return; }
   remember();
   const blob = await toBlob(), name = fileName();
   const file = new File([blob], name, {type:'image/jpeg'});
@@ -194,6 +211,7 @@ F[4].value = today();
 if(store.pos) $('pos').value = store.pos;
 if(store.sz) $('sz').value = store.sz;
 fillLists(); render();
+if(IOS){ $('save').textContent = '💾 저장 (공유창)'; $('share').hidden = true; document.querySelector('#save').parentNode.style.gridTemplateColumns='1fr'; }
 
 $('cam').onclick = () => $('inCam').click();
 $('gal').onclick = () => $('inGal').click();
