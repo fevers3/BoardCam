@@ -48,13 +48,14 @@ header{display:flex;flex-direction:column;gap:8px}
 .ritem img{width:56px;height:56px;object-fit:cover;border-radius:6px;background:#ddd}
 .rno{font-size:13px;color:var(--sub);text-align:center}
 .ritem input{min-height:40px;padding:6px 8px}
+.bname{font-size:13px;word-break:break-all;line-height:1.3}.bname small{display:block;color:var(--sub)}
 .rx{min-height:40px;background:#f6e3e3;color:#a33;font-size:15px}
 .hint{font-size:13px;color:var(--sub);margin:6px 0 0}
 </style>
 </head>
 <body>
 <header>📷 현장 보드판 카메라
-  <nav class="tabs"><button type="button" id="tCam" class="on">📸 사진 촬영</button><button type="button" id="tPdf">📄 점검사진 PDF</button></nav>
+  <nav class="tabs"><button type="button" id="tCam" class="on">📸 사진 촬영</button><button type="button" id="tPdf">📄 사진함·PDF</button></nav>
 </header>
 <main>
 <section id="tabCam">
@@ -98,6 +99,8 @@ header{display:flex;flex-direction:column;gap:8px}
     <canvas id="pv" hidden></canvas>
     <div class="mode"><label for="mode">저장할 사진</label>
       <select id="mode"><option value="board">보드판 사진만</option><option value="orig">원본 사진만 (보드판 없음)</option><option value="both">둘 다 (보드판 + 원본)</option></select></div>
+    <div class="mode"><label for="dest">저장 방법</label>
+      <select id="dest"><option value="box">📥 앱 사진함에 모으기 (공유창 없이 바로)</option><option value="now">📤 찍을 때마다 바로 파일로 저장 (공유창)</option></select></div>
     <div class="fname">저장 파일명: <b id="fn">-</b></div>
     <div class="btns">
       <button class="b2" id="save" disabled>💾 저장</button>
@@ -113,6 +116,15 @@ header{display:flex;flex-direction:column;gap:8px}
 </section>
 <section id="tabPdf" hidden>
   <div class="card">
+    <div class="fname" style="margin-top:0"><b>📥 앱 사진함</b> · <span id="bCount">비어 있음</span></div>
+    <div class="btns">
+      <button class="b1" id="bSave" type="button" disabled>📤 모두 파일로 저장</button>
+      <button class="b3" id="bClear" type="button" disabled>🗑 사진함 비우기</button>
+    </div>
+    <p class="hint">'모두 파일로 저장'을 누르면 공유창이 <b>한 번만</b> 열립니다. 아이폰은 '파일에 저장' → 현장사진 폴더를 고르면 모든 사진이 파일명 그대로 저장됩니다.</p>
+    <details><summary class="hint" style="cursor:pointer">사진함 목록 보기</summary><div id="bList"></div></details>
+  </div>
+  <div class="card">
     <div class="row"><label for="rHo">동·호</label><input id="rHo" placeholder="예: 312동 1405호"></div>
     <div class="row"><label for="rDate">점검일</label><input id="rDate" type="date"></div>
     <div class="row"><label for="rTrade">공종</label><select id="rTrade"></select></div>
@@ -122,8 +134,12 @@ header{display:flex;flex-direction:column;gap:8px}
   </div>
   <div class="card">
     <div class="btns">
-      <button class="b1" id="rPick" type="button">🖼 사진 고르기</button>
-      <button class="b3" id="rClear" type="button">전체 비우기</button>
+      <button class="b2" id="bPdf" type="button" disabled>📥 사진함: 이 공종만</button>
+      <button class="b3" id="bPdfAll" type="button" disabled>📥 사진함: 전체</button>
+    </div>
+    <div class="btns" style="margin-top:8px">
+      <button class="b1" id="rPick" type="button">🖼 파일에서 고르기</button>
+      <button class="b3" id="rClear" type="button">목록 비우기</button>
     </div>
     <input id="rFiles" type="file" accept="image/*" multiple hidden>
     <p class="hint">아이폰은 <b>'파일 선택'</b> → 현장사진 폴더에서 고르세요. 사진 앨범에서 고르면 사진 이름이 없어집니다. 여러 번 나눠 골라도 이름순으로 합쳐집니다.</p>
@@ -372,6 +388,7 @@ function download(file, delay){
 }
 
 function save(){
+  if(DEST()==='box'){ boxSave(); return; }
   if(IOS && navigator.canShare){ shareNow(); return; }
   const files = buildFiles(); if(!files) return;
   remember();
@@ -402,7 +419,7 @@ $('pos').onchange = render; $('sz').onchange = render; $('mode').onchange = () =
 $('save').onclick = save; $('share').onclick = share;
 // ===== 퇴거세대 빠른 입력 =====
 const QUICK = [
-  ['공종', ['도배','장판','도장','철물','타일','전기','통신','철거']],
+  ['공종', ['도배장판','장판','도장','발코니 도장','경첩,도어록','타일 줄눈','전기','통신','철거']],
   ['실',   ['거실','주방','침실1','침실2','침실3','욕실','현관','현관문','발코니']],
   ['부위', ['벽지','천장지','장판','등박스','천장 몰딩','목문','문틀','도어록','경첩','안전고리','점검구','선반','빨래건조대','바닥 타일 줄눈','양변기 하부 백시멘트','분전함','차단기','콘센트','스위치','비디오폰','통신 배선기구','통신 분전함','스피커']],
   ['상태', ['도장','부식','노후','탈락','철거','교체','작동불량']]
@@ -575,6 +592,85 @@ $('tCam').onclick = () => tab('cam'); $('tPdf').onclick = () => tab('pdf');
 if(store.r){ $('rHo').value = store.r.ho||''; if(store.r.trade) $('rTrade').value = store.r.trade; $('rTradeEtc').value = store.r.etc||''; if(store.r.fit) $('rFit').value = store.r.fit; $('rTradeEtc').hidden = $('rTrade').value!=='__'; }
 $('rDate').value = today();
 rRender(); if(store.tab==='pdf') tab('pdf');
+// ===== 앱 사진함: 찍을 때마다 공유창 없이 앱 안에 모아 두기 =====
+const DEST = () => $('dest').value;
+let db = null, boxItems = [];
+function openDB(){
+  return new Promise((ok,no)=>{
+    try{
+      const r = indexedDB.open('boardcam', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('photos', {keyPath:'id', autoIncrement:true});
+      r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+    }catch(e){ no(e); }
+  });
+}
+const tx = (mode, fn) => new Promise((ok,no)=>{ const t = db.transaction('photos', mode), s = t.objectStore('photos'), req = fn(s); t.oncomplete = () => ok(req && req.result); t.onerror = () => no(t.error); });
+async function refreshBox(){
+  if(!db) return;
+  boxItems.forEach(b=>URL.revokeObjectURL(b.url));
+  const all = await tx('readonly', s => s.getAll());
+  boxItems = all.map(r => { const file = new File([r.buf], r.name, {type:r.type}); return {...r, buf:null, file, url:URL.createObjectURL(file)}; });
+  const n = boxItems.length;
+  $('tPdf').textContent = n ? `📄 사진함·PDF (${n})` : '📄 사진함·PDF';
+  $('bCount').textContent = n ? `${n}장 · ${(boxItems.reduce((a,b)=>a+b.file.size,0)/1048576).toFixed(1)}MB` : '비어 있음';
+  $('bList').innerHTML = boxItems.slice().reverse().map(b=>`
+    <div class="ritem"><img src="${b.url}" alt=""><span class="rno">${b.kind==='orig'?'원본':'보드'}</span>
+      <span class="bname">${esc(b.name)}<small>${esc(b.trade||'공종 없음')}</small></span>
+      <button type="button" class="rx" data-bx="${b.id}" aria-label="빼기">✕</button></div>`).join('');
+  ['bSave','bPdf','bPdfAll','bClear'].forEach(id => $(id).disabled = !n);
+}
+async function boxSave(){
+  const files = buildFiles(); if(!files) return;
+  remember();
+  const g = Date.now(), m = MODE();
+  try{
+    for(let i=0;i<files.length;i++){
+      const f = files[i], kind = (m==='orig' || (m==='both' && i===1)) ? 'orig' : 'board';
+      const rec = {name:f.name, type:f.type, buf: await f.arrayBuffer(), trade:F[1].value.trim(), ho:F[2].value.trim(), g, kind, t:Date.now()};
+      await tx('readwrite', s => s.add(rec));
+    }
+    await refreshBox();
+    toast(`📥 사진함에 담음: ${files.map(f=>f.name).join(' , ')}`);
+    afterSave();
+  }catch(e){ toast('사진함 저장 실패: '+e.message); }
+}
+// 사진함 전체를 한 번에 파일로 내보내기 (공유창 한 번)
+$('bSave').onclick = () => {
+  const files = boxItems.map(b=>b.file); if(!files.length) return;
+  if(IOS && navigator.canShare){
+    navigator.share({files}).then(()=>toast(`${files.length}장 내보냄`)).catch(e=>{ if(e.name!=='AbortError') toast('공유 실패: '+e.message); });
+  } else { files.forEach((f,i)=>download(f, i*400)); toast(`${files.length}장 저장 중…`); }
+};
+$('bList').addEventListener('click', async e => { const id = e.target.dataset.bx; if(id==null) return; await tx('readwrite', s => s.delete(+id)); refreshBox(); });
+$('bClear').onclick = async () => {
+  if(!confirm(`사진함의 사진 ${boxItems.length}장을 모두 지울까요?\n(파일로 내보냈거나 PDF를 만든 뒤에 지우세요)`)) return;
+  await tx('readwrite', s => s.clear()); refreshBox(); toast('사진함을 비웠습니다');
+};
+// 사진함 → PDF 목록 (같은 사진의 보드판·원본이 둘 다 있으면 원본만)
+function boxToPdf(onlyTrade){
+  let list = boxItems;
+  if(onlyTrade){ const t = tradeName(); list = list.filter(b => (b.trade||'') === t);
+    if(!list.length){ toast(`공종이 '${t}'인 사진이 사진함에 없습니다`); return; } }
+  const hasOrig = new Set(list.filter(b=>b.kind==='orig').map(b=>b.g));
+  list = list.filter(b => b.kind==='orig' || !hasOrig.has(b.g));
+  let added = 0;
+  list.forEach(b => { if(rItems.some(it=>it.boxId===b.id)) return;
+    rItems.push({file:b.file, name:b.name, cap:captionOf(b.name), url:URL.createObjectURL(b.file), boxId:b.id}); added++; });
+  rItems.sort((a,b)=>a.name.localeCompare(b.name,'ko',{numeric:true}));
+  rRender(); toast(`PDF 목록에 ${added}장 넣음`);
+}
+$('bPdf').onclick = () => boxToPdf(true);
+$('bPdfAll').onclick = () => boxToPdf(false);
+function destLabel(){
+  if(DEST()==='box'){ $('save').textContent = '📥 사진함에 담기'; $('share').hidden = true; $('save').parentNode.style.gridTemplateColumns='1fr'; }
+  else if(IOS){ $('save').textContent = '💾 저장 (공유창)'; $('share').hidden = true; $('save').parentNode.style.gridTemplateColumns='1fr'; }
+  else { $('save').textContent = '💾 저장'; $('share').hidden = false; $('save').parentNode.style.gridTemplateColumns=''; }
+}
+$('dest').onchange = () => { store.dest = DEST(); persist(); destLabel(); };
+if(store.dest) $('dest').value = store.dest;
+openDB().then(d => { db = d; try{ navigator.storage && navigator.storage.persist && navigator.storage.persist(); }catch(e){} refreshBox(); })
+        .catch(() => { $('dest').value = 'now'; $('dest').querySelector('[value=box]').disabled = true; toast('이 브라우저는 사진함을 쓸 수 없어 바로 저장합니다'); destLabel(); });
+destLabel();
 }
 </script>
 </body>
