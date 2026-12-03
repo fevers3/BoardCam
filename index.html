@@ -29,6 +29,17 @@ button:disabled{opacity:.4}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#16202b;color:#fff;padding:10px 18px;border-radius:20px;font-size:15px;opacity:0;transition:opacity .25s;pointer-events:none}
 .toast.on{opacity:1}
 .mode{margin-top:10px}.mode label{font-size:13px;color:var(--sub);display:block;margin-bottom:2px}
+#quick summary{font-weight:700;font-size:17px;cursor:pointer;min-height:32px}
+.qrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0}
+.qlab,.ql{font-size:13px;color:var(--sub);font-weight:700}
+.qrow input[type=number]{width:72px;text-align:center}
+.qb{width:44px;min-height:44px;background:#e4e9ef;color:var(--ink)}
+.qchk{font-size:14px;display:flex;align-items:center;gap:4px}
+.qchk input{width:20px;min-height:20px}
+.ql{display:block;margin:8px 0 4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{min-height:40px;padding:0 12px;font-size:15px;font-weight:600;background:#eef2f6;color:var(--ink);border:1px solid var(--line);border-radius:20px}
+.chip.g{background:#fff3ea;border-color:#f1c7a8}
 .hint{font-size:13px;color:var(--sub);margin:6px 0 0}
 </style>
 </head>
@@ -43,6 +54,23 @@ button:disabled{opacity:.4}
     <div class="row"><label for="f4">일자</label><input id="f4" type="date"></div>
     <p class="hint">입력값은 이 휴대폰에 기억되고, 칸을 누르면 최근 입력이 목록으로 나옵니다.</p>
   </div>
+
+  <details class="card" id="quick">
+    <summary>🏠 퇴거세대 빠른 입력</summary>
+    <div class="qrow">
+      <span class="qlab">번호</span>
+      <button class="qb" id="qm" type="button">−</button>
+      <input id="qn" type="number" inputmode="numeric" min="1" value="1">
+      <button class="qb" id="qp" type="button">+</button>
+      <label class="qchk"><input type="checkbox" id="qauto" checked> 저장하면 다음 번호</label>
+    </div>
+    <div id="chips"></div>
+    <div class="btns" style="margin-top:8px">
+      <button class="b3" id="qback" type="button">⌫ 한 단어 지우기</button>
+      <button class="b3" id="qnew" type="button">새로 쓰기</button>
+    </div>
+    <p class="hint">실 → 부위 → 상태 순서로 누르면 내용이 "27_침실2 천장지"처럼 채워집니다. 공종 버튼은 공종 칸에 들어갑니다.</p>
+  </details>
 
   <div class="card">
     <div class="btns">
@@ -171,7 +199,31 @@ function fixLines(v){
     return LINES.includes(p) ? p + '라인' : all;
   }).replace(/(\d+동)\s*(\d-\d라인)/g, '$1 $2');
 }
-function fixField(f){ const v = fixDictation(fixLines(fixUnits(f.value))); if(v!==f.value){ f.value = v; render(); } }
+// 받아쓰기 보정: "310 삼동" → "313동", "1500 이호" → "1502호"
+function fixSplitNum(v){
+  return v.replace(/(\d*0)\s+([일이삼사오육륙칠팔구]|[1-9])\s*(동|호)/g, (all, base, d, unit) => {
+    const n = (+base) + (LD[d] ?? DV[d] ?? +d);
+    return n + unit;
+  });
+}
+// 받아쓰기 보정: "침실 이" → "침실2", "천장 지" → "천장지"
+function fixWords(v){
+  return v.replace(/침\s*실\s*([일이삼1-3])(?![0-9])/g, (a, d) => '침실' + (LD[d] ?? d))
+          .replace(/천\s*장\s+지(?=\s|$|_)/g, '천장지')
+          .replace(/(^|\s)벽\s+지(?=\s|$|_)/g, '$1벽지');
+}
+// 받아쓰기 보정: 점검사진 용어의 잘못 띄어진 말 붙이기
+const JOIN = [
+  [/천\s*장\s+지(?=\s|$|_)/g,'천장지'], [/(^|[\s_])벽\s+지(?=\s|$|_)/g,'$1벽지'],
+  [/등\s+박\s*스/g,'등박스'], [/도어\s*[록락]/g,'도어록'], [/비디오\s+폰/g,'비디오폰'],
+  [/작동\s+불량/g,'작동불량'], [/빨래\s+건조\s*대/g,'빨래건조대'], [/백\s+시멘트/g,'백시멘트'],
+  [/배선\s+기구/g,'배선기구'], [/분전\s+함/g,'분전함'], [/안전\s+고리/g,'안전고리'],
+  [/점검\s+구(?=\s|$)/g,'점검구'], [/현관\s+문(?=\s|$)/g,'현관문'], [/(^|[\s_])목\s+문(?=\s|$)/g,'$1목문'],
+  [/(^|[\s_])문\s+틀/g,'$1문틀'], [/양\s+변기/g,'양변기'], [/[컨칸]센트/g,'콘센트'], [/줄\s+눈/g,'줄눈'],
+  [/천장\s*몰\s*딩/g,'천장 몰딩'], [/스위\s+치/g,'스위치'], [/차단\s+기/g,'차단기']
+];
+function fixVocab(v){ for(const [r,t] of JOIN) v = v.replace(r,t); return v.replace(/\s{2,}/g,' '); }
+function fixField(f){ const v = fixVocab(fixDictation(fixWords(fixLines(fixUnits(fixSplitNum(f.value)))))); if(v!==f.value){ f.value = v; render(); } }
 
 function dateText(){ const v=F[4].value; return v ? v.replace(/-/g,'.') : ''; }
 
@@ -267,7 +319,7 @@ function buildFiles(){
 function shareNow(){
   const files = buildFiles(); if(!files) return;
   remember();
-  navigator.share({files}).catch(e=>{ if(e.name!=='AbortError') toast('공유 실패: '+e.message); });
+  navigator.share({files}).then(afterSave).catch(e=>{ if(e.name!=='AbortError') toast('공유 실패: '+e.message); });
 }
 
 function download(file, delay){
@@ -285,6 +337,7 @@ function save(){
   remember();
   files.forEach((f,i)=>download(f, i*700));
   toast('저장: ' + files.map(f=>f.name).join(' , '));
+  setTimeout(afterSave, files.length*700);
 }
 
 function share(){ shareNow(); }
@@ -307,6 +360,56 @@ F.forEach(f => f.addEventListener('input', render));
 [F[2],F[3]].forEach(f => { f.addEventListener('change', () => fixField(f)); f.addEventListener('blur', () => fixField(f)); });
 $('pos').onchange = render; $('sz').onchange = render; $('mode').onchange = () => { render(); remember(); };
 $('save').onclick = save; $('share').onclick = share;
+// ===== 퇴거세대 빠른 입력 =====
+const QUICK = [
+  ['공종', ['도배','장판','도장','철물','타일','전기','통신','철거']],
+  ['실',   ['거실','주방','침실1','침실2','침실3','욕실','현관','현관문','발코니']],
+  ['부위', ['벽지','천장지','장판','등박스','천장 몰딩','목문','문틀','도어록','경첩','안전고리','점검구','선반','빨래건조대','바닥 타일 줄눈','양변기 하부 백시멘트','분전함','차단기','콘센트','스위치','비디오폰','통신 배선기구','통신 분전함','스피커']],
+  ['상태', ['도장','부식','노후','탈락','철거','교체','작동불량']]
+];
+$('chips').innerHTML = QUICK.map(([g,ws]) => `<span class="ql">${g}</span><div class="chips">` +
+  ws.map(w => `<button type="button" class="chip${g==='공종'?' g':''}" data-g="${g}" data-w="${esc(w)}">${esc(w)}</button>`).join('') + '</div>').join('');
+const pad2 = n => String(Math.max(1, n|0)).padStart(2,'0');
+const PRE = /^(\d+)_/;
+function qPrefix(){ return pad2($('qn').value) + '_'; }
+function setNum(n){
+  $('qn').value = Math.max(1, n|0);
+  const v = F[3].value;
+  if(PRE.test(v)) F[3].value = v.replace(PRE, qPrefix());
+  store.qn = +$('qn').value; persist(); render();
+}
+function addWord(w){
+  let v = F[3].value.trim();
+  if(!PRE.test(v)) v = qPrefix() + v;
+  v = /_$/.test(v) ? v + w : v + ' ' + w;
+  F[3].value = v; render();
+}
+$('chips').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if(!b) return;
+  if(b.dataset.g==='공종'){ F[1].value = b.dataset.w; render(); return; }
+  addWord(b.dataset.w);
+});
+$('qback').onclick = () => {
+  const v = F[3].value, m = v.match(PRE), head = m ? m[0] : '', body = v.slice(head.length).trim();
+  F[3].value = head + body.split(' ').slice(0,-1).join(' '); render();
+};
+$('qnew').onclick = () => { F[3].value = qPrefix(); render(); };
+$('qm').onclick = () => setNum(+$('qn').value - 1);
+$('qp').onclick = () => setNum(+$('qn').value + 1);
+$('qn').addEventListener('change', () => setNum(+$('qn').value));
+$('qauto').onchange = () => { store.qauto = $('qauto').checked; persist(); };
+F[3].addEventListener('input', () => { const m = F[3].value.match(PRE); if(m){ $('qn').value = +m[1]; store.qn = +m[1]; persist(); } });
+F[3].addEventListener('change', () => { const m = F[3].value.match(PRE); if(m){ $('qn').value = +m[1]; store.qn = +m[1]; persist(); } });
+// 저장이 끝나면 번호 +1 ("27_거실 벽지" → "28_거실 벽지")
+function afterSave(){
+  if(!$('qauto').checked) return;
+  const m = F[3].value.match(PRE); if(!m) return;
+  setNum(+m[1] + 1);
+}
+if(store.qn) $('qn').value = store.qn;
+if(store.qauto === false) $('qauto').checked = false;
+if(store.qopen) $('quick').open = true;
+$('quick').addEventListener('toggle', () => { store.qopen = $('quick').open; persist(); });
 }
 </script>
 </body>
