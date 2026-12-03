@@ -28,6 +28,7 @@ button:disabled{opacity:.4}
 .fname b{color:var(--ink)}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#16202b;color:#fff;padding:10px 18px;border-radius:20px;font-size:15px;opacity:0;transition:opacity .25s;pointer-events:none}
 .toast.on{opacity:1}
+.mode{margin-top:10px}.mode label{font-size:13px;color:var(--sub);display:block;margin-bottom:2px}
 .hint{font-size:13px;color:var(--sub);margin:6px 0 0}
 </style>
 </head>
@@ -55,6 +56,8 @@ button:disabled{opacity:.4}
   <div class="card">
     <div id="empty" class="empty">사진을 촬영하면 여기에 보드판이 들어간 미리보기가 나옵니다.</div>
     <canvas id="pv" hidden></canvas>
+    <div class="mode"><label for="mode">저장할 사진</label>
+      <select id="mode"><option value="board">보드판 사진만</option><option value="orig">원본 사진만 (보드판 없음)</option><option value="both">둘 다 (보드판 + 원본)</option></select></div>
     <div class="fname">저장 파일명: <b id="fn">-</b></div>
     <div class="btns">
       <button class="b2" id="save" disabled>💾 저장</button>
@@ -77,7 +80,7 @@ const $ = id => document.getElementById(id);
 const F = ['f0','f1','f2','f3','f4'].map($);
 const LABELS = ['공사명','공종','위치','내용','일자'];
 const KEY = 'boardcam_v1';
-let img = null, store = {};
+let img = null, origFile = null, store = {};
 
 const load = () => { try { store = JSON.parse(localStorage.getItem(KEY)) || {}; } catch(e) { store = {}; } };
 const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch(e) {} };
@@ -102,7 +105,7 @@ function remember(){
     const v = F[i].value.trim(); if(!v) return;
     const h = store.hist[i].filter(x=>x!==v); h.unshift(v); store.hist[i] = h.slice(0,30);
   });
-  store.pos = $('pos').value; store.sz = $('sz').value;
+  store.pos = $('pos').value; store.sz = $('sz').value; store.mode = MODE();
   persist(); fillLists();
 }
 
@@ -111,11 +114,20 @@ function dateText(){ const v=F[4].value; return v ? v.replace(/-/g,'.') : ''; }
 function fileName(){
   let n = F[3].value.trim().replace(/[\\/:*?"<>|\r\n]+/g,' ').replace(/\s+/g,' ').trim();
   if(!n){ const d=new Date(); n='사진_'+today().replace(/-/g,'')+'_'+String(d.getHours()).padStart(2,'0')+String(d.getMinutes()).padStart(2,'0')+String(d.getSeconds()).padStart(2,'0'); }
-  return n.slice(0,100) + '.jpg';
+  return n.slice(0,100);
+}
+const MODE = () => $('mode').value;
+const origExt = () => origFile && /png/.test(origFile.type) ? '.png' : (origFile && /heic|heif/.test(origFile.type) ? '.heic' : '.jpg');
+// 모드별 파일명: 보드판만·원본만 → "내용.jpg" / 둘 다 → 보드판 "내용.jpg" + 원본 "내용_원본.jpg"
+function names(){
+  const b = fileName(), m = MODE();
+  if(m==='board') return [b+'.jpg'];
+  if(m==='orig') return [b+origExt()];
+  return [b+'.jpg', b+'_원본'+origExt()];
 }
 
 function render(){
-  $('fn').textContent = fileName();
+  $('fn').textContent = names().join(' , ');
   if(!img) return;
   const cv = $('pv'), MAX = 4032;
   let W = img.naturalWidth, H = img.naturalHeight;
@@ -124,7 +136,8 @@ function render(){
   const g = cv.getContext('2d');
   g.drawImage(img,0,0,W,H);
 
-  // 보드판
+  // 보드판 (원본만 모드에서는 그리지 않음)
+  if(MODE()!=='orig'){
   const bw = Math.round(Math.min(W,H) * parseFloat($('sz').value));
   const rh = Math.round(bw * 0.115), bh = rh * 5, lw = Math.round(bw * 0.3);
   const lt = Math.max(1, Math.round(bw/280));
@@ -151,6 +164,7 @@ function render(){
     while(fs > 8 && g.measureText(vals[i]).width > maxw){ fs--; g.font = `700 ${fs}px ${font}`; }
     g.fillText(vals[i], x + lw + rh*0.25, ry + rh/2 + lt);
   }
+  }
   cv.hidden = false; $('empty').hidden = true;
   $('save').disabled = false;
   $('share').disabled = !(navigator.canShare);
@@ -161,48 +175,52 @@ function openFile(file){
   if(!file) return;
   const url = URL.createObjectURL(file);
   const im = new Image();
-  im.onload = () => { img = im; render(); remember(); };
+  im.onload = () => { img = im; origFile = file; render(); remember(); };
   im.onerror = () => toast('사진을 열 수 없습니다');
   im.src = url;
 }
 
-function toBlob(){ return new Promise(r => $('pv').toBlob(r, 'image/jpeg', 0.92)); }
-
-// 아이폰: 공유창은 버튼 누른 즉시 열어야 하므로 파일을 미리 만들어 둠
+// 공유창은 버튼 누른 즉시 열어야 하므로 저장할 파일들을 미리 만들어 둠
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
 let cached = null, prepT = null;
 function prep(){
   cached = null; clearTimeout(prepT);
-  prepT = setTimeout(()=>{ const n=fileName(); $('pv').toBlob(b=>{ if(b) cached=new File([b], n, {type:'image/jpeg'}); }, 'image/jpeg', 0.92); }, 300);
+  prepT = setTimeout(()=>{
+    const ns = names(), m = MODE();
+    const orig = () => new File([origFile], ns[ns.length-1], {type: origFile.type || 'image/jpeg'});
+    if(m==='orig'){ cached = [orig()]; return; }
+    $('pv').toBlob(b=>{
+      if(!b) return;
+      const bf = new File([b], ns[0], {type:'image/jpeg'});
+      cached = m==='both' ? [bf, orig()] : [bf];
+    }, 'image/jpeg', 0.92);
+  }, 300);
 }
 
 function shareNow(){
   if(!cached){ toast('사진 준비 중… 잠시 후 다시 눌러주세요'); return; }
   remember();
-  navigator.share({files:[cached]}).catch(e=>{ if(e.name!=='AbortError') toast('공유 실패: '+e.message); });
+  navigator.share({files:cached}).catch(e=>{ if(e.name!=='AbortError') toast('공유 실패: '+e.message); });
 }
 
-async function save(){
+function download(file, delay){
+  setTimeout(()=>{
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file); a.download = file.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
+  }, delay);
+}
+
+function save(){
   if(IOS && navigator.canShare){ shareNow(); return; }
+  if(!cached){ toast('사진 준비 중… 잠시 후 다시 눌러주세요'); return; }
   remember();
-  const blob = await toBlob(), name = fileName();
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = name;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
-  toast('저장: ' + name);
+  cached.forEach((f,i)=>download(f, i*700));
+  toast('저장: ' + cached.map(f=>f.name).join(' , '));
 }
 
-async function share(){
-  if(IOS){ shareNow(); return; }
-  remember();
-  const blob = await toBlob(), name = fileName();
-  const file = new File([blob], name, {type:'image/jpeg'});
-  try{
-    if(navigator.canShare && navigator.canShare({files:[file]})) await navigator.share({files:[file], title:name});
-    else toast('이 브라우저는 공유를 지원하지 않습니다');
-  }catch(e){ if(e.name!=='AbortError') toast('공유 실패'); }
-}
+function share(){ shareNow(); }
 
 // 초기화
 load();
@@ -210,6 +228,7 @@ if(store.last) store.last.forEach((v,i)=>F[i].value=v||'');
 F[4].value = today();
 if(store.pos) $('pos').value = store.pos;
 if(store.sz) $('sz').value = store.sz;
+if(store.mode) $('mode').value = store.mode;
 fillLists(); render();
 if(IOS){ $('save').textContent = '💾 저장 (공유창)'; $('share').hidden = true; document.querySelector('#save').parentNode.style.gridTemplateColumns='1fr'; }
 
@@ -218,7 +237,7 @@ $('gal').onclick = () => $('inGal').click();
 $('inCam').onchange = e => { openFile(e.target.files[0]); e.target.value=''; };
 $('inGal').onchange = e => { openFile(e.target.files[0]); e.target.value=''; };
 F.forEach(f => f.addEventListener('input', render));
-$('pos').onchange = render; $('sz').onchange = render;
+$('pos').onchange = render; $('sz').onchange = render; $('mode').onchange = () => { render(); remember(); };
 $('save').onclick = save; $('share').onclick = share;
 }
 </script>
