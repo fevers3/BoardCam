@@ -109,6 +109,60 @@ function remember(){
   persist(); fillLists();
 }
 
+// 받아쓰기 보정: "공일 언더바 거실", "0일 언버바 거실" → "01_거실"
+const UB = '(?:언\\s*더\\s*바|언\\s*버\\s*바|언\\s*더\\s*파|언\\s*더\\s*봐|언\\s*더\\s*빠|어\\s*더\\s*바|밑\\s*줄|under\\s*bar|_)';
+const DG = {'공':0,'영':0,'일':1,'이':2,'삼':3,'사':4,'오':5,'육':6,'륙':6,'칠':7,'팔':8,'구':9};
+function numWord(t){
+  t = t.replace(/\s+/g,'');
+  if(!t || t.length>4) return null;
+  if(t.includes('십')){
+    const [a,b] = t.split('십'); const ta = a===''?1:(DG[a]??(/^\d$/.test(a)?+a:null)); const tb = b===''?0:(DG[b]??(/^\d$/.test(b)?+b:null));
+    return (ta==null||tb==null)?null:String(ta*10+tb).padStart(2,'0');
+  }
+  let out='';
+  for(const ch of t){ if(/\d/.test(ch)) out+=ch; else if(ch in DG) out+=DG[ch]; else return null; }
+  return out.length===1 ? '0'+out : out;
+}
+function fixDictation(v){
+  let s = v;
+  // 문장 처음이나 띄어쓰기 뒤의 "숫자 + 언더바"를 "01_" 형태로
+  s = s.replace(new RegExp('(^|\\s)([0-9공영일이삼사오육륙칠팔구십][0-9공영일이삼사오육륙칠팔구십\\s]{0,7}?)\\s*'+UB+'\\s*','gi'), (all, pre, w) => {
+    const n = numWord(w); return n!=null ? pre + n + '_' : all;
+  });
+  s = s.replace(new RegExp('\\s*'+UB+'\\s*','gi'), '_');
+  return s.trim();
+}
+
+// 받아쓰기 보정: "삼백이동 백일호" → "302동 101호", "십오층" → "15층"
+const DV = {'일':1,'이':2,'삼':3,'사':4,'오':5,'육':6,'륙':6,'칠':7,'팔':8,'구':9};
+const UV = {'십':10,'백':100,'천':1000};
+function sino(t){
+  t = t.replace(/\s+/g,'');
+  let total=0, cur=null, last=1e9;
+  for(const ch of t){
+    if(ch in DV){ if(cur!=null) return null; cur = DV[ch]; }
+    else if(ch in UV){ const u=UV[ch]; if(u>=last) return null; total += (cur??1)*u; cur=null; last=u; }
+    else return null;
+  }
+  return total + (cur??0);
+}
+function fixUnits(v){
+  return v.replace(/([일이삼사오육륙칠팔구십백천][일이삼사오육륙칠팔구십백천\s]*)\s*(동|호|층)/g, (all, w, unit) => {
+    const parts = w.trim().split(/\s+/);
+    // 앞쪽 단어가 섞였으면 하나씩 떼어 보며 숫자로 읽히는 가장 긴 부분을 찾음
+    for(let i=0;i<parts.length;i++){
+      const t = parts.slice(i).join('');
+      const need = unit==='층' ? /[십백천]/ : /[백천]/;
+      if(!need.test(t)) continue;
+      const n = sino(t); if(n==null) continue;
+      const head = parts.slice(0,i).join(' ');
+      return (head ? head+' ' : '') + n + unit;
+    }
+    return all;
+  }).replace(/(\d+동)\s*(\d+호)/g,'$1 $2');
+}
+function fixField(f){ const v = fixDictation(fixUnits(f.value)); if(v!==f.value){ f.value = v; render(); } }
+
 function dateText(){ const v=F[4].value; return v ? v.replace(/-/g,'.') : ''; }
 
 function fileName(){
@@ -237,6 +291,7 @@ $('gal').onclick = () => $('inGal').click();
 $('inCam').onchange = e => { openFile(e.target.files[0]); e.target.value=''; };
 $('inGal').onchange = e => { openFile(e.target.files[0]); e.target.value=''; };
 F.forEach(f => f.addEventListener('input', render));
+[F[2],F[3]].forEach(f => { f.addEventListener('change', () => fixField(f)); f.addEventListener('blur', () => fixField(f)); });
 $('pos').onchange = render; $('sz').onchange = render; $('mode').onchange = () => { render(); remember(); };
 $('save').onclick = save; $('share').onclick = share;
 }
