@@ -50,6 +50,10 @@ header{display:flex;flex-direction:column;gap:8px}
 .ritem input{min-height:40px;padding:6px 8px}
 .bname{font-size:13px;word-break:break-all;line-height:1.3}.bname small{display:block;color:var(--sub)}
 .rx{min-height:40px;background:#f6e3e3;color:#a33;font-size:15px}
+/* 아이폰 날짜 칸: 기본 모양을 없애 다른 칸과 크기·정렬 맞춤 */
+input[type=date]{-webkit-appearance:none;appearance:none;display:block;width:100%;min-width:0;height:44px;line-height:22px;background:#fff;color:var(--ink);text-align:left}
+input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0;min-height:22px}
+input[type=date]::-webkit-datetime-edit{padding:0}
 .hint{font-size:13px;color:var(--sub);margin:6px 0 0}
 </style>
 </head>
