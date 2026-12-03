@@ -139,8 +139,8 @@ function render(){
   // 보드판 (원본만 모드에서는 그리지 않음)
   if(MODE()!=='orig'){
   const bw = Math.round(Math.min(W,H) * parseFloat($('sz').value));
-  const rh = Math.round(bw * 0.115), bh = rh * 5, lw = Math.round(bw * 0.3);
-  const lt = Math.max(1, Math.round(bw/280));
+  const rh = Math.round(bw * 0.115), lw = Math.round(bw * 0.3);
+  const lt = Math.max(1, Math.round(bw/280)), bh = rh * 5 + lt;
   const pos = $('pos').value;
   const x = pos[1]==='l' ? 0 : W - bw, y = pos[0]==='b' ? H - bh : 0;
   g.fillStyle = '#fff'; g.fillRect(x,y,bw,bh);
