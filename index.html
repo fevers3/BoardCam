@@ -133,7 +133,7 @@ input[type=date]::-webkit-datetime-edit{padding:0}
     <div class="row"><label for="rDate">점검일</label><input id="rDate" type="date"></div>
     <div class="row"><label for="rTrade">공종</label><select id="rTrade"></select></div>
     <div class="row"><label for="rTradeEtc"></label><input id="rTradeEtc" placeholder="공종 직접 입력" hidden></div>
-    <div class="row"><label for="rFit">사진</label><select id="rFit"><option value="cover">칸에 꽉 채우기 (가장자리 조금 잘림)</option><option value="contain">사진 전체 보이기 (여백 생김)</option><option value="stretch">늘려서 채우기 (엑셀과 같음)</option></select></div>
+    <div class="row"><label for="rFit">사진</label><select id="rFit"><option value="auto">자동 (가로 사진은 꽉 채움 · 세로 사진은 양옆 여백, 보드판 안 잘림)</option><option value="contain">사진 전체 보이기 (보드판 안 잘림)</option><option value="cover">칸에 꽉 채우기 (가장자리·보드판 잘림)</option><option value="stretch">늘려서 채우기 (엑셀과 같음)</option></select></div>
     <p class="hint">PDF 파일명: 현장사진(공종).pdf · 6장씩 한 쪽 · 파일명 순서대로 배치</p>
   </div>
   <div class="card">
@@ -499,7 +499,7 @@ function rRender(){
 $('rPick').onclick = () => $('rFiles').click();
 $('rFiles').onchange = e => {
   const fs = [...e.target.files].filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|heic)$/i.test(f.name));
-  fs.forEach(f => rItems.push({file:f, name:f.name, cap:captionOf(f.name), url:URL.createObjectURL(f)}));
+  fs.forEach(f => rItems.push({file:f, name:f.name, cap:captionOf(f.name), url:URL.createObjectURL(f), kind: /_원본(\s*\(\d+\))?\.[^.]+$/.test(f.name) ? 'orig' : 'board', pos:$('pos').value}));
   rItems.sort((a,b)=>a.name.localeCompare(b.name,'ko',{numeric:true}));
   e.target.value=''; rRender();
 };
@@ -508,7 +508,7 @@ $('rList').addEventListener('click', e => { const x = e.target.dataset.x; if(x!=
 $('rClear').onclick = () => { rItems.forEach(it=>URL.revokeObjectURL(it.url)); rItems=[]; rRender(); };
 $('rTrade').onchange = () => { $('rTradeEtc').hidden = $('rTrade').value!=='__'; rPdf=null; $('rSave').disabled=true; saveR(); };
 ['rHo','rDate','rTradeEtc','rFit'].forEach(id => $(id).addEventListener('change', ()=>{ rPdf=null; $('rSave').disabled=true; saveR(); }));
-function saveR(){ store.r = {ho:$('rHo').value, trade:$('rTrade').value, etc:$('rTradeEtc').value, fit:$('rFit').value}; persist(); }
+function saveR(){ store.r = {ho:$('rHo').value, trade:$('rTrade').value, etc:$('rTradeEtc').value, fit:$('rFit').value, v3:1}; persist(); }
 
 // A4 한 쪽을 그림으로 그림 (150dpi)
 const PW = 1240, PH = 1754, MM = PW/210;
@@ -528,12 +528,21 @@ async function drawPage(items, pageNo){
   g.lineWidth = 2; g.beginPath(); g.moveTo(m(10),m(32)); g.lineTo(m(200),m(32)); g.stroke();
   g.beginPath(); g.moveTo(m(103.5),m(32)); g.lineTo(m(103.5),m(271)); g.moveTo(m(106.5),m(32)); g.lineTo(m(106.5),m(271)); g.stroke();
   const PHH = 66, CAP = 7, X = [16, 113], W = 81, Y = [36, 115, 194];
-  for(let k=0;k<items.length;k++){
+  for(let k=0;k<6;k++){
     const it = items[k], x = m(X[k%2]), y = m(Y[k>>1]), w = m(W), h = m(PHH);
+    // 사진이 없는 칸도 네모 칸은 그려서 쪽이 비어 보이지 않게
+    if(!it){ g.lineWidth = 2; g.strokeRect(x,y,w,h); g.strokeRect(x,y+h,w,m(CAP)); continue; }
     try{
       const im = await loadImg(it.file), iw = im.naturalWidth, ih = im.naturalHeight;
       g.save(); g.beginPath(); g.rect(x,y,w,h); g.clip();
-      if($('rFit').value==='cover'){ const s=Math.max(w/iw,h/ih); g.drawImage(im, x+(w-iw*s)/2, y+(h-ih*s)/2, iw*s, ih*s); }
+      const fit = $('rFit').value==='auto' ? (ih > iw ? 'contain' : 'anchor') : $('rFit').value;
+      if(fit==='anchor'){
+        // 가로 사진: 여백 없이 칸을 채우되, 보드판이 있는 모서리 쪽은 자르지 않고 반대쪽만 자름 (원본은 가운데 기준)
+        const s=Math.max(w/iw,h/ih), dw=iw*s, dh=ih*s, pos = it.kind==='orig' ? 'cc' : (it.pos||'bl');
+        const ox = pos[1]==='l' ? x : pos[1]==='r' ? x+w-dw : x+(w-dw)/2;
+        const oy = pos[0]==='t' ? y : pos[0]==='b' ? y+h-dh : y+(h-dh)/2;
+        g.drawImage(im, ox, oy, dw, dh); }
+      else if(fit==='cover'){ const s=Math.max(w/iw,h/ih); g.drawImage(im, x+(w-iw*s)/2, y+(h-ih*s)/2, iw*s, ih*s); }
       else if($('rFit').value==='stretch'){ g.drawImage(im, x, y, w, h); }
       else { const s=Math.min(w/iw,h/ih); g.drawImage(im, x+(w-iw*s)/2, y+(h-ih*s)/2, iw*s, ih*s); }
       g.restore();
@@ -593,7 +602,7 @@ $('rView').onclick = () => { if(rPdf) window.open(URL.createObjectURL(rPdf), '_b
 function tab(t){ $('tabCam').hidden = t!=='cam'; $('tabPdf').hidden = t!=='pdf'; $('tCam').classList.toggle('on',t==='cam'); $('tPdf').classList.toggle('on',t==='pdf'); store.tab=t; persist();
   if(t==='pdf'){ if(!$('rHo').value){ const m = F[2].value.match(/\d+동\s*\d+호/); if(m) $('rHo').value = m[0]; } if(!$('rDate').value) $('rDate').value = F[4].value || today(); } }
 $('tCam').onclick = () => tab('cam'); $('tPdf').onclick = () => tab('pdf');
-if(store.r){ $('rHo').value = store.r.ho||''; if(store.r.trade) $('rTrade').value = store.r.trade; $('rTradeEtc').value = store.r.etc||''; if(store.r.fit) $('rFit').value = store.r.fit; $('rTradeEtc').hidden = $('rTrade').value!=='__'; }
+if(store.r){ $('rHo').value = store.r.ho||''; if(store.r.trade) $('rTrade').value = store.r.trade; $('rTradeEtc').value = store.r.etc||''; if(store.r.fit) $('rFit').value = store.r.v3 ? store.r.fit : 'auto'; $('rTradeEtc').hidden = $('rTrade').value!=='__'; }
 $('rDate').value = today();
 rRender(); if(store.tab==='pdf') tab('pdf');
 // ===== 앱 사진함: 찍을 때마다 공유창 없이 앱 안에 모아 두기 =====
@@ -630,7 +639,7 @@ async function boxSave(){
   try{
     for(let i=0;i<files.length;i++){
       const f = files[i], kind = (m==='orig' || (m==='both' && i===1)) ? 'orig' : 'board';
-      const rec = {name:f.name, type:f.type, buf: await f.arrayBuffer(), trade:F[1].value.trim(), ho:F[2].value.trim(), g, kind, t:Date.now()};
+      const rec = {name:f.name, type:f.type, buf: await f.arrayBuffer(), trade:F[1].value.trim(), ho:F[2].value.trim(), g, kind, pos:$('pos').value, t:Date.now()};
       await tx('readwrite', s => s.add(rec));
     }
     await refreshBox();
@@ -659,7 +668,7 @@ function boxToPdf(onlyTrade){
   list = list.filter(b => b.kind==='orig' || !hasOrig.has(b.g));
   let added = 0;
   list.forEach(b => { if(rItems.some(it=>it.boxId===b.id)) return;
-    rItems.push({file:b.file, name:b.name, cap:captionOf(b.name), url:URL.createObjectURL(b.file), boxId:b.id}); added++; });
+    rItems.push({file:b.file, name:b.name, cap:captionOf(b.name), url:URL.createObjectURL(b.file), boxId:b.id, kind:b.kind, pos:b.pos||$('pos').value}); added++; });
   rItems.sort((a,b)=>a.name.localeCompare(b.name,'ko',{numeric:true}));
   rRender(); toast(`PDF 목록에 ${added}장 넣음`);
 }
