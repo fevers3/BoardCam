@@ -40,12 +40,24 @@ button:disabled{opacity:.4}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{min-height:40px;padding:0 12px;font-size:15px;font-weight:600;background:#eef2f6;color:var(--ink);border:1px solid var(--line);border-radius:20px}
 .chip.g{background:#fff3ea;border-color:#f1c7a8}
+header{display:flex;flex-direction:column;gap:8px}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.tabs button{min-height:40px;font-size:15px;background:rgba(255,255,255,.15);color:#fff;border-radius:8px}
+.tabs button.on{background:#fff;color:var(--pri)}
+.ritem{display:grid;grid-template-columns:56px 28px minmax(0,1fr) 40px;align-items:center;gap:6px;padding:6px 0;border-bottom:1px solid var(--line)}
+.ritem img{width:56px;height:56px;object-fit:cover;border-radius:6px;background:#ddd}
+.rno{font-size:13px;color:var(--sub);text-align:center}
+.ritem input{min-height:40px;padding:6px 8px}
+.rx{min-height:40px;background:#f6e3e3;color:#a33;font-size:15px}
 .hint{font-size:13px;color:var(--sub);margin:6px 0 0}
 </style>
 </head>
 <body>
-<header>📷 현장 보드판 카메라</header>
+<header>📷 현장 보드판 카메라
+  <nav class="tabs"><button type="button" id="tCam" class="on">📸 사진 촬영</button><button type="button" id="tPdf">📄 점검사진 PDF</button></nav>
+</header>
 <main>
+<section id="tabCam">
   <div class="card">
     <div class="row"><label for="f0">공사명</label><input id="f0" list="l0" placeholder="(선택)"></div>
     <div class="row"><label for="f1">공종</label><input id="f1" list="l1" placeholder="예: 보수"></div>
@@ -98,6 +110,34 @@ button:disabled{opacity:.4}
         <select id="sz"><option value="0.36">작게</option><option value="0.46" selected>보통</option><option value="0.58">크게</option></select></div>
     </div>
   </div>
+</section>
+<section id="tabPdf" hidden>
+  <div class="card">
+    <div class="row"><label for="rHo">동·호</label><input id="rHo" placeholder="예: 312동 1405호"></div>
+    <div class="row"><label for="rDate">점검일</label><input id="rDate" type="date"></div>
+    <div class="row"><label for="rTrade">공종</label><select id="rTrade"></select></div>
+    <div class="row"><label for="rTradeEtc"></label><input id="rTradeEtc" placeholder="공종 직접 입력" hidden></div>
+    <div class="row"><label for="rFit">사진</label><select id="rFit"><option value="cover">칸에 꽉 채우기 (가장자리 조금 잘림)</option><option value="contain">사진 전체 보이기 (여백 생김)</option><option value="stretch">늘려서 채우기 (엑셀과 같음)</option></select></div>
+    <p class="hint">PDF 파일명: 현장사진(공종).pdf · 6장씩 한 쪽 · 파일명 순서대로 배치</p>
+  </div>
+  <div class="card">
+    <div class="btns">
+      <button class="b1" id="rPick" type="button">🖼 사진 고르기</button>
+      <button class="b3" id="rClear" type="button">전체 비우기</button>
+    </div>
+    <input id="rFiles" type="file" accept="image/*" multiple hidden>
+    <p class="hint">아이폰은 <b>'파일 선택'</b> → 현장사진 폴더에서 고르세요. 사진 앨범에서 고르면 사진 이름이 없어집니다. 여러 번 나눠 골라도 이름순으로 합쳐집니다.</p>
+    <div class="fname" id="rCount"></div>
+    <div id="rList"></div>
+  </div>
+  <div class="card">
+    <button class="b2" id="rMake" type="button" style="width:100%" disabled>📄 PDF 만들기</button>
+    <div class="btns" style="margin-top:8px">
+      <button class="b1" id="rSave" type="button" disabled>💾 PDF 저장</button>
+      <button class="b3" id="rView" type="button">👀 미리보기</button>
+    </div>
+  </div>
+</section>
 </main>
 <datalist id="l0"></datalist><datalist id="l1"></datalist><datalist id="l2"></datalist><datalist id="l3"></datalist>
 <div class="toast" id="toast"></div>
@@ -410,6 +450,131 @@ if(store.qn) $('qn').value = store.qn;
 if(store.qauto === false) $('qauto').checked = false;
 if(store.qopen) $('quick').open = true;
 $('quick').addEventListener('toggle', () => { store.qopen = $('quick').open; persist(); });
+// ===== 점검사진 PDF 만들기 (엑셀 "현장사진" 양식과 같은 배치) =====
+const PDF_TRADES = ['통신','전기','도배장판','장판','도장','경첩,도어록','철거','발코니 도장','타일 줄눈'];
+$('rTrade').innerHTML = PDF_TRADES.map(t=>`<option>${esc(t)}</option>`).join('') + '<option value="__">직접 입력</option>';
+let rItems = [], rPdf = null;
+
+function captionOf(name){
+  let c = name.replace(/\.[^.]+$/, '');
+  c = c.replace(/\s*\(\d+\)$/, '').replace(/_원본(\s*\d+)?$/, '');   // 중복 번호·원본 표시 제거
+  c = c.replace(/^\d+_/, '');                                         // 앞 번호 "27_" 제거
+  return c.replace(/_/g, ' ').trim();
+}
+function tradeName(){ const v = $('rTrade').value; return v==='__' ? ($('rTradeEtc').value.trim() || '기타') : v; }
+function pdfName(){ return `현장사진(${tradeName()}).pdf`; }
+function rDate(){ return $('rDate').value || today(); }
+
+function rRender(){
+  $('rList').innerHTML = rItems.length ? rItems.map((it,i)=>`
+    <div class="ritem"><img src="${it.url}" alt=""><span class="rno">${i+1}</span>
+      <input data-i="${i}" value="${esc(it.cap)}" aria-label="사진 설명 ${i+1}">
+      <button type="button" class="rx" data-x="${i}" aria-label="빼기">✕</button></div>`).join('')
+    : '<div class="empty">아직 고른 사진이 없습니다.</div>';
+  $('rCount').textContent = rItems.length ? `사진 ${rItems.length}장 · ${Math.ceil(rItems.length/6)}쪽` : '';
+  $('rMake').disabled = !rItems.length;
+  rPdf = null; $('rSave').disabled = true; $('rSave').textContent = '💾 PDF 저장';
+}
+$('rPick').onclick = () => $('rFiles').click();
+$('rFiles').onchange = e => {
+  const fs = [...e.target.files].filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|heic)$/i.test(f.name));
+  fs.forEach(f => rItems.push({file:f, name:f.name, cap:captionOf(f.name), url:URL.createObjectURL(f)}));
+  rItems.sort((a,b)=>a.name.localeCompare(b.name,'ko',{numeric:true}));
+  e.target.value=''; rRender();
+};
+$('rList').addEventListener('input', e => { const i = e.target.dataset.i; if(i!=null){ rItems[i].cap = e.target.value; rPdf=null; $('rSave').disabled=true; } });
+$('rList').addEventListener('click', e => { const x = e.target.dataset.x; if(x!=null){ URL.revokeObjectURL(rItems[x].url); rItems.splice(+x,1); rRender(); } });
+$('rClear').onclick = () => { rItems.forEach(it=>URL.revokeObjectURL(it.url)); rItems=[]; rRender(); };
+$('rTrade').onchange = () => { $('rTradeEtc').hidden = $('rTrade').value!=='__'; rPdf=null; $('rSave').disabled=true; saveR(); };
+['rHo','rDate','rTradeEtc','rFit'].forEach(id => $(id).addEventListener('change', ()=>{ rPdf=null; $('rSave').disabled=true; saveR(); }));
+function saveR(){ store.r = {ho:$('rHo').value, trade:$('rTrade').value, etc:$('rTradeEtc').value, fit:$('rFit').value}; persist(); }
+
+// A4 한 쪽을 그림으로 그림 (150dpi)
+const PW = 1240, PH = 1754, MM = PW/210;
+const FONT = '"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif';
+function loadImg(file){ return new Promise((ok,no)=>{ const u=URL.createObjectURL(file), im=new Image(); im.onload=()=>{ok(im); setTimeout(()=>URL.revokeObjectURL(u),0);}; im.onerror=()=>no(new Error(file.name)); im.src=u; }); }
+async function drawPage(items, pageNo){
+  const c = document.createElement('canvas'); c.width=PW; c.height=PH;
+  const g = c.getContext('2d'), m = v => Math.round(v*MM);
+  g.fillStyle='#fff'; g.fillRect(0,0,PW,PH);
+  g.strokeStyle='#000'; g.fillStyle='#000'; g.textBaseline='middle';
+  g.lineWidth = 3; g.strokeRect(m(10),m(12),m(190),m(259));
+  g.font = `500 ${m(6.2)}px ${FONT}`; g.textAlign='center';
+  g.fillText(`${$('rHo').value.trim()}  내부시설물 점검사진`, m(105), m(21));
+  g.font = `${m(3.1)}px ${FONT}`; g.textAlign='left';
+  g.fillText(`【시설물 점검일 :  ${rDate()}  】`, m(11), m(29.5));
+  g.textAlign='right'; g.fillText(`no.${pageNo}`, m(199), m(29.5));
+  g.lineWidth = 2; g.beginPath(); g.moveTo(m(10),m(32)); g.lineTo(m(200),m(32)); g.stroke();
+  g.beginPath(); g.moveTo(m(103.5),m(32)); g.lineTo(m(103.5),m(271)); g.moveTo(m(106.5),m(32)); g.lineTo(m(106.5),m(271)); g.stroke();
+  const PHH = 66, CAP = 7, X = [16, 113], W = 81, Y = [36, 115, 194];
+  for(let k=0;k<items.length;k++){
+    const it = items[k], x = m(X[k%2]), y = m(Y[k>>1]), w = m(W), h = m(PHH);
+    try{
+      const im = await loadImg(it.file), iw = im.naturalWidth, ih = im.naturalHeight;
+      g.save(); g.beginPath(); g.rect(x,y,w,h); g.clip();
+      if($('rFit').value==='cover'){ const s=Math.max(w/iw,h/ih); g.drawImage(im, x+(w-iw*s)/2, y+(h-ih*s)/2, iw*s, ih*s); }
+      else if($('rFit').value==='stretch'){ g.drawImage(im, x, y, w, h); }
+      else { const s=Math.min(w/iw,h/ih); g.drawImage(im, x+(w-iw*s)/2, y+(h-ih*s)/2, iw*s, ih*s); }
+      g.restore();
+    }catch(e){ g.font=`${m(3)}px ${FONT}`; g.textAlign='center'; g.fillText('사진을 열 수 없음', x+w/2, y+h/2); }
+    g.lineWidth = 2; g.strokeRect(x,y,w,h); g.strokeRect(x,y+h,w,m(CAP));
+    let fs = m(3.1); g.font = `${fs}px ${FONT}`; g.textAlign='center';
+    while(fs>10 && g.measureText(it.cap).width > w-m(3)){ fs--; g.font=`${fs}px ${FONT}`; }
+    g.fillText(it.cap, x+w/2, y+h+m(CAP)/2+1);
+  }
+  g.font = `${m(3.1)}px ${FONT}`; g.textAlign='right';
+  g.fillText('양산신도시 LH3단지 아파트 주거행복지원센터', m(200), m(276));
+  const b = await new Promise(r=>c.toBlob(r,'image/jpeg',0.85));
+  return new Uint8Array(await b.arrayBuffer());
+}
+// JPEG 쪽들을 PDF로 묶음 (외부 라이브러리 없이)
+function buildPdf(jpgs){
+  const enc = new TextEncoder(), parts = [], offs = []; let len = 0;
+  const put = d => { const u = typeof d==='string' ? enc.encode(d) : d; parts.push(u); len += u.length; };
+  const obj = (n, body, stream) => { offs[n]=len; put(`${n} 0 obj\n${body}\n`); if(stream){ put('stream\n'); put(stream); put('\nendstream\n'); } put('endobj\n'); };
+  const n = jpgs.length, kids = [];
+  for(let i=0;i<n;i++) kids.push(`${3+i*3} 0 R`);
+  put('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2, `<< /Type /Pages /Kids [${kids.join(' ')}] /Count ${n} >>`);
+  jpgs.forEach((j,i)=>{
+    const p=3+i*3, cs=`q 595.28 0 0 841.89 0 0 cm /Im0 Do Q`;
+    obj(p, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Im0 ${p+2} 0 R >> >> /Contents ${p+1} 0 R >>`);
+    obj(p+1, `<< /Length ${cs.length} >>`, cs);
+    obj(p+2, `<< /Type /XObject /Subtype /Image /Width ${PW} /Height ${PH} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${j.length} >>`, j);
+  });
+  const xref = len, total = 3+n*3;
+  let x = `xref\n0 ${total}\n0000000000 65535 f \n`;
+  for(let i=1;i<total;i++) x += String(offs[i]).padStart(10,'0') + ' 00000 n \n';
+  put(x + `trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
+  return new Blob(parts, {type:'application/pdf'});
+}
+$('rMake').onclick = async () => {
+  if(!$('rHo').value.trim()){ toast('동·호수를 입력해 주세요'); $('rHo').focus(); return; }
+  $('rMake').disabled = true; saveR();
+  try{
+    const pages = [], tot = Math.ceil(rItems.length/6);
+    for(let p=0;p<tot;p++){ $('rMake').textContent = `만드는 중… ${p+1}/${tot}쪽`; pages.push(await drawPage(rItems.slice(p*6,p*6+6), p+1)); }
+    rPdf = new File([buildPdf(pages)], pdfName(), {type:'application/pdf'});
+    $('rSave').disabled = false; $('rSave').textContent = `💾 ${rPdf.name} 저장`;
+    toast('PDF 완성! 저장 버튼을 눌러 주세요');
+  }catch(e){ toast('PDF 만들기 실패: '+e.message); }
+  $('rMake').disabled = false; $('rMake').textContent = '📄 PDF 만들기';
+};
+$('rSave').onclick = () => {
+  if(!rPdf) return;
+  if(navigator.canShare && navigator.canShare({files:[rPdf]}) && IOS){
+    navigator.share({files:[rPdf]}).catch(e=>{ if(e.name!=='AbortError') toast('공유 실패: '+e.message); });
+  } else { download(rPdf, 0); toast('저장: '+rPdf.name); }
+};
+$('rView').onclick = () => { if(rPdf) window.open(URL.createObjectURL(rPdf), '_blank'); };
+// 탭
+function tab(t){ $('tabCam').hidden = t!=='cam'; $('tabPdf').hidden = t!=='pdf'; $('tCam').classList.toggle('on',t==='cam'); $('tPdf').classList.toggle('on',t==='pdf'); store.tab=t; persist();
+  if(t==='pdf'){ if(!$('rHo').value){ const m = F[2].value.match(/\d+동\s*\d+호/); if(m) $('rHo').value = m[0]; } if(!$('rDate').value) $('rDate').value = F[4].value || today(); } }
+$('tCam').onclick = () => tab('cam'); $('tPdf').onclick = () => tab('pdf');
+if(store.r){ $('rHo').value = store.r.ho||''; if(store.r.trade) $('rTrade').value = store.r.trade; $('rTradeEtc').value = store.r.etc||''; if(store.r.fit) $('rFit').value = store.r.fit; $('rTradeEtc').hidden = $('rTrade').value!=='__'; }
+$('rDate').value = today();
+rRender(); if(store.tab==='pdf') tab('pdf');
 }
 </script>
 </body>
