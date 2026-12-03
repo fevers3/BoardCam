@@ -161,7 +161,17 @@ function fixUnits(v){
     return all;
   }).replace(/(\d+동)\s*(\d+호)/g,'$1 $2');
 }
-function fixField(f){ const v = fixDictation(fixUnits(f.value)); if(v!==f.value){ f.value = v; render(); } }
+// 받아쓰기 보정: "일이라인", "일 다시 이 라인" → "1-2라인" (단지에 있는 라인만)
+const LINES = ['1-2','3-4','5-6','1-4','5-8'];
+const LD = {'일':1,'이':2,'삼':3,'사':4,'오':5,'육':6,'륙':6,'칠':7,'팔':8};
+function fixLines(v){
+  const d = '[1-8일이삼사오육륙칠팔]';
+  return v.replace(new RegExp('('+d+')\\s*(?:-|~|다\\s*시|대\\s*시|하이픈|에서|에|부터|빼기|마이너스)?\\s*('+d+')\\s*라\\s*인','g'), (all, a, b) => {
+    const p = (LD[a]??+a) + '-' + (LD[b]??+b);
+    return LINES.includes(p) ? p + '라인' : all;
+  }).replace(/(\d+동)\s*(\d-\d라인)/g, '$1 $2');
+}
+function fixField(f){ const v = fixDictation(fixLines(fixUnits(f.value))); if(v!==f.value){ f.value = v; render(); } }
 
 function dateText(){ const v=F[4].value; return v ? v.replace(/-/g,'.') : ''; }
 
@@ -236,25 +246,28 @@ function openFile(file){
 
 // 공유창은 버튼 누른 즉시 열어야 하므로 저장할 파일들을 미리 만들어 둠
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
-let cached = null, prepT = null;
-function prep(){
-  cached = null; clearTimeout(prepT);
-  prepT = setTimeout(()=>{
-    const ns = names(), m = MODE();
-    const orig = () => new File([origFile], ns[ns.length-1], {type: origFile.type || 'image/jpeg'});
-    if(m==='orig'){ cached = [orig()]; return; }
-    $('pv').toBlob(b=>{
-      if(!b) return;
-      const bf = new File([b], ns[0], {type:'image/jpeg'});
-      cached = m==='both' ? [bf, orig()] : [bf];
-    }, 'image/jpeg', 0.92);
-  }, 300);
+// 저장 버튼을 누른 순간 파일을 바로(동기식으로) 만든다.
+// (입력 직후 바로 저장을 눌러도 "준비 중"이 뜨지 않게, 아이폰 공유창도 즉시 열리게)
+function prep(){}
+function dataURLtoBlob(u){
+  const [h, d] = u.split(','), bin = atob(d), arr = new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) arr[i] = bin.charCodeAt(i);
+  return new Blob([arr], {type: h.match(/:(.*?);/)[1]});
+}
+function buildFiles(){
+  fixField(F[2]); fixField(F[3]);
+  if(!img) return null;
+  const ns = names(), m = MODE();
+  const orig = () => new File([origFile], ns[ns.length-1], {type: origFile.type || 'image/jpeg'});
+  if(m==='orig') return [orig()];
+  const bf = new File([dataURLtoBlob($('pv').toDataURL('image/jpeg', 0.92))], ns[0], {type:'image/jpeg'});
+  return m==='both' ? [bf, orig()] : [bf];
 }
 
 function shareNow(){
-  if(!cached){ toast('사진 준비 중… 잠시 후 다시 눌러주세요'); return; }
+  const files = buildFiles(); if(!files) return;
   remember();
-  navigator.share({files:cached}).catch(e=>{ if(e.name!=='AbortError') toast('공유 실패: '+e.message); });
+  navigator.share({files}).catch(e=>{ if(e.name!=='AbortError') toast('공유 실패: '+e.message); });
 }
 
 function download(file, delay){
@@ -268,10 +281,10 @@ function download(file, delay){
 
 function save(){
   if(IOS && navigator.canShare){ shareNow(); return; }
-  if(!cached){ toast('사진 준비 중… 잠시 후 다시 눌러주세요'); return; }
+  const files = buildFiles(); if(!files) return;
   remember();
-  cached.forEach((f,i)=>download(f, i*700));
-  toast('저장: ' + cached.map(f=>f.name).join(' , '));
+  files.forEach((f,i)=>download(f, i*700));
+  toast('저장: ' + files.map(f=>f.name).join(' , '));
 }
 
 function share(){ shareNow(); }
