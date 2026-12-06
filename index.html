@@ -49,6 +49,7 @@ header{display:flex;flex-direction:column;gap:8px}
 .rno{font-size:13px;color:var(--sub);text-align:center}
 .ritem input{min-height:40px;padding:6px 8px}
 .bname{font-size:13px;word-break:break-all;line-height:1.3}.bname small{display:block;color:var(--sub)}
+.pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.pill{font-size:13px;padding:4px 10px;border-radius:14px;background:#eef2f6;border:1px solid var(--line)}
 .rx{min-height:40px;background:#f6e3e3;color:#a33;font-size:15px}
 /* 아이폰 날짜 칸: 기본 모양을 없애 다른 칸과 크기·정렬 맞춤 */
 input[type=date]{-webkit-appearance:none;appearance:none;display:block;width:100%;min-width:0;height:44px;line-height:22px;background:#fff;color:var(--ink);text-align:left}
@@ -80,6 +81,8 @@ input[type=date]::-webkit-datetime-edit{padding:0}
       <input id="qn" type="number" inputmode="numeric" min="1" value="1">
       <button class="qb" id="qp" type="button">+</button>
       <label class="qchk"><input type="checkbox" id="qauto" checked> 저장하면 다음 번호</label>
+      <label class="qchk"><input type="checkbox" id="qtrade" checked> 공종 자동</label>
+      <span class="qlab" id="qtHint"></span>
     </div>
     <div id="chips"></div>
     <div class="btns" style="margin-top:8px">
@@ -108,6 +111,7 @@ input[type=date]::-webkit-datetime-edit{padding:0}
     <div class="fname">저장 파일명: <b id="fn">-</b></div>
     <div class="btns">
       <button class="b2" id="save" disabled>💾 저장</button>
+      <button class="b1" id="saveNext" hidden>📥 담고 📸 다음 촬영</button>
       <button class="b3" id="share" disabled>📤 공유</button>
     </div>
     <div class="opts">
@@ -125,6 +129,11 @@ input[type=date]::-webkit-datetime-edit{padding:0}
       <button class="b1" id="bSave" type="button" disabled>📤 모두 파일로 저장</button>
       <button class="b3" id="bClear" type="button" disabled>🗑 사진함 비우기</button>
     </div>
+    <div id="allPlan" class="pills"></div>
+    <button class="b2" id="bAll" type="button" style="width:100%;margin-top:8px" disabled>📚 공종별 PDF 한 번에 만들기</button>
+    <div id="allDone"></div>
+    <button class="b1" id="bAllSave" type="button" style="width:100%;margin-top:8px" disabled>💾 PDF 모두 저장</button>
+    <p class="hint">동·호, 점검일, 사진 넣는 방식은 아래 칸에 입력된 값을 씁니다. 아이폰은 공유창 한 번에 '파일에 저장'을 고르면 모든 PDF가 저장됩니다.</p>
     <p class="hint">'모두 파일로 저장'을 누르면 공유창이 <b>한 번만</b> 열립니다. 아이폰은 '파일에 저장' → 현장사진 폴더를 고르면 모든 사진이 파일명 그대로 저장됩니다.</p>
     <details><summary class="hint" style="cursor:pointer">사진함 목록 보기</summary><div id="bList"></div></details>
   </div>
@@ -423,9 +432,9 @@ $('pos').onchange = render; $('sz').onchange = render; $('mode').onchange = () =
 $('save').onclick = save; $('share').onclick = share;
 // ===== 퇴거세대 빠른 입력 =====
 const QUICK = [
-  ['공종', ['도배장판','장판','도장','발코니 도장','경첩,도어록','타일 줄눈','전기','통신','철거']],
+  ['공종', ['도배','장판','도장','발코니 도장','경첩,도어록','타일 줄눈','전기','통신','철거']],
   ['실',   ['거실','주방','침실1','침실2','침실3','욕실','현관','현관문','발코니']],
-  ['부위', ['벽지','천장지','장판','등박스','천장 몰딩','목문','문틀','도어록','경첩','안전고리','점검구','선반','빨래건조대','바닥 타일 줄눈','양변기 하부 백시멘트','분전함','차단기','콘센트','스위치','비디오폰','통신 배선기구','통신 분전함','스피커']],
+  ['부위', ['벽지','천장지','장판','등박스','천장 몰딩','목문','문틀','도어록','경첩','안전고리','점검구','선반','빨래건조대','바닥 타일 줄눈','양변기 하부 백시멘트','분전함','차단기','콘센트','스위치','비디오폰','인터폰','통신 배선기구','통신단자함','스피커']],
   ['상태', ['도장','부식','노후','탈락','철거','교체','작동불량']]
 ];
 $('chips').innerHTML = QUICK.map(([g,ws]) => `<span class="ql">${g}</span><div class="chips">` +
@@ -472,7 +481,7 @@ if(store.qauto === false) $('qauto').checked = false;
 if(store.qopen) $('quick').open = true;
 $('quick').addEventListener('toggle', () => { store.qopen = $('quick').open; persist(); });
 // ===== 점검사진 PDF 만들기 (엑셀 "현장사진" 양식과 같은 배치) =====
-const PDF_TRADES = ['통신','전기','도배장판','장판','도장','경첩,도어록','철거','발코니 도장','타일 줄눈'];
+const PDF_TRADES = ['통신','전기','도배','장판','도장','경첩,도어록','철거','발코니 도장','타일 줄눈'];
 $('rTrade').innerHTML = PDF_TRADES.map(t=>`<option>${esc(t)}</option>`).join('') + '<option value="__">직접 입력</option>';
 let rItems = [], rPdf = null;
 
@@ -602,7 +611,7 @@ $('rView').onclick = () => { if(rPdf) window.open(URL.createObjectURL(rPdf), '_b
 function tab(t){ $('tabCam').hidden = t!=='cam'; $('tabPdf').hidden = t!=='pdf'; $('tCam').classList.toggle('on',t==='cam'); $('tPdf').classList.toggle('on',t==='pdf'); store.tab=t; persist();
   if(t==='pdf'){ if(!$('rHo').value){ const m = F[2].value.match(/\d+동\s*\d+호/); if(m) $('rHo').value = m[0]; } if(!$('rDate').value) $('rDate').value = F[4].value || today(); } }
 $('tCam').onclick = () => tab('cam'); $('tPdf').onclick = () => tab('pdf');
-if(store.r){ $('rHo').value = store.r.ho||''; if(store.r.trade) $('rTrade').value = store.r.trade; $('rTradeEtc').value = store.r.etc||''; if(store.r.fit) $('rFit').value = store.r.v3 ? store.r.fit : 'auto'; $('rTradeEtc').hidden = $('rTrade').value!=='__'; }
+if(store.r){ $('rHo').value = store.r.ho||''; if(store.r.trade) $('rTrade').value = store.r.trade==='도배장판' ? '도배' : store.r.trade; $('rTradeEtc').value = store.r.etc||''; if(store.r.fit) $('rFit').value = store.r.v3 ? store.r.fit : 'auto'; $('rTradeEtc').hidden = $('rTrade').value!=='__'; }
 $('rDate').value = today();
 rRender(); if(store.tab==='pdf') tab('pdf');
 // ===== 앱 사진함: 찍을 때마다 공유창 없이 앱 안에 모아 두기 =====
@@ -662,7 +671,7 @@ $('bClear').onclick = async () => {
 // 사진함 → PDF 목록 (같은 사진의 보드판·원본이 둘 다 있으면 원본만)
 function boxToPdf(onlyTrade){
   let list = boxItems;
-  if(onlyTrade){ const t = tradeName(); list = list.filter(b => (b.trade||'') === t);
+  if(onlyTrade){ const t = tradeName(); list = list.filter(b => ((b.trade||'')==='도배장판' ? '도배' : (b.trade||'')) === t);
     if(!list.length){ toast(`공종이 '${t}'인 사진이 사진함에 없습니다`); return; } }
   const hasOrig = new Set(list.filter(b=>b.kind==='orig').map(b=>b.g));
   list = list.filter(b => b.kind==='orig' || !hasOrig.has(b.g));
@@ -675,7 +684,8 @@ function boxToPdf(onlyTrade){
 $('bPdf').onclick = () => boxToPdf(true);
 $('bPdfAll').onclick = () => boxToPdf(false);
 function destLabel(){
-  if(DEST()==='box'){ $('save').textContent = '📥 사진함에 담기'; $('share').hidden = true; $('save').parentNode.style.gridTemplateColumns='1fr'; }
+  $('saveNext').hidden = DEST()!=='box';
+  if(DEST()==='box'){ $('save').textContent = '📥 사진함에 담기'; $('share').hidden = true; $('save').parentNode.style.gridTemplateColumns='1fr 1fr'; }
   else if(IOS){ $('save').textContent = '💾 저장 (공유창)'; $('share').hidden = true; $('save').parentNode.style.gridTemplateColumns='1fr'; }
   else { $('save').textContent = '💾 저장'; $('share').hidden = false; $('save').parentNode.style.gridTemplateColumns=''; }
 }
@@ -684,6 +694,90 @@ if(store.dest) $('dest').value = store.dest;
 openDB().then(d => { db = d; try{ navigator.storage && navigator.storage.persist && navigator.storage.persist(); }catch(e){} refreshBox(); })
         .catch(() => { $('dest').value = 'now'; $('dest').querySelector('[value=box]').disabled = true; toast('이 브라우저는 사진함을 쓸 수 없어 바로 저장합니다'); destLabel(); });
 destLabel();
+// ===== ① 공종 자동 지정: 내용 글자를 보고 공종을 정함 =====
+const TRADE_RULES = [
+  ['철거',        /철거/],
+  ['발코니 도장', /발코니.*(도장|등박스|몰딩|천장|벽|점검구)|(도장).*발코니/],
+  ['타일 줄눈',   /줄눈|백시멘트|타일/],
+  ['장판',        /장판/],
+  ['도배',        /벽지|천장지|도배/],
+  ['통신',        /비디오폰|인터폰|통신|스피커|단자함|TV|티비|안테나/],
+  ['전기',        /콘센트|스위치|분전함|차단기|전등|등기구|조명|전기/],
+  ['경첩,도어록', /경첩|도어록|안전고리|손잡이/],
+  ['도장',        /도장|몰딩|등박스|목문|문틀|점검구|걸레받이/]
+];
+function guessTrade(v){
+  const body = v.replace(PRE,'');
+  // 벽지·천장지가 있으면 장판보다 도배가 먼저
+  if(/장판/.test(body) && /벽지|천장지|도배/.test(body)) return '도배';
+  for(const [t, re] of TRADE_RULES) if(re.test(body)) return t;
+  return null;
+}
+function autoTrade(){
+  if(!$('qtrade').checked) return;
+  const t = guessTrade(F[3].value);
+  if(t && F[1].value !== t){ F[1].value = t; render(); }
+  $('qtHint').textContent = t ? `공종 자동: ${t}` : '';
+}
+$('qtrade').checked = store.qtrade !== false;
+$('qtrade').onchange = () => { store.qtrade = $('qtrade').checked; persist(); autoTrade(); };
+F[3].addEventListener('input', autoTrade);
+F[3].addEventListener('change', autoTrade);
+F[3].addEventListener('blur', () => setTimeout(autoTrade, 0));
+$('chips').addEventListener('click', e => { const b = e.target.closest('.chip'); if(b && b.dataset.g!=='공종') autoTrade(); });
+$('qback').addEventListener('click', autoTrade);
+
+// ===== ② 담고 바로 다음 촬영 =====
+$('saveNext').onclick = () => {
+  if(!img){ $('inCam').click(); return; }
+  boxSave();            // 사진함에 담기 (파일 만드는 부분은 즉시 끝남)
+  $('inCam').click();   // 같은 터치 안에서 카메라를 바로 다시 엶
+};
+
+// ===== ⑤ 공종별 PDF 한 번에 만들기 =====
+let allPdfs = [];
+function groupByTrade(){
+  const hasOrig = new Set(boxItems.filter(b=>b.kind==='orig').map(b=>b.g));
+  const list = boxItems.filter(b => b.kind==='orig' || !hasOrig.has(b.g));
+  const groups = new Map();
+  list.forEach(b => { let t = (b.trade||'').trim() || '기타'; if(t==='도배장판') t = '도배'; if(!groups.has(t)) groups.set(t, []); groups.get(t).push(b); });
+  const order = [...PDF_TRADES, ...[...groups.keys()].filter(t=>!PDF_TRADES.includes(t))];
+  return order.filter(t=>groups.has(t)).map(t => [t, groups.get(t).sort((a,b)=>a.name.localeCompare(b.name,'ko',{numeric:true}))]);
+}
+function showAllPlan(){
+  const gs = groupByTrade();
+  $('allPlan').innerHTML = gs.length ? gs.map(([t,l]) => `<span class="pill">${esc(t)} ${l.length}장</span>`).join('') : '';
+  $('bAll').disabled = !gs.length;
+}
+$('bAll').onclick = async () => {
+  if(!$('rHo').value.trim()){ toast('아래 동·호 칸을 먼저 입력해 주세요'); $('rHo').focus(); return; }
+  saveR();
+  const gs = groupByTrade(); if(!gs.length) return;
+  $('bAll').disabled = true; $('bAllSave').disabled = true; allPdfs = [];
+  const totalPages = gs.reduce((a,[,l])=>a+Math.ceil(l.length/6),0); let done = 0;
+  try{
+    for(const [t, list] of gs){
+      const items = list.map(b => ({file:b.file, name:b.name, cap:captionOf(b.name), kind:b.kind, pos:b.pos}));
+      const pages = [], tot = Math.ceil(items.length/6);
+      for(let p=0;p<tot;p++){ done++; $('bAll').textContent = `만드는 중… ${t} (${done}/${totalPages}쪽)`; pages.push(await drawPage(items.slice(p*6,p*6+6), p+1)); }
+      allPdfs.push(new File([buildPdf(pages)], `현장사진(${t}).pdf`, {type:'application/pdf'}));
+    }
+    $('allDone').innerHTML = allPdfs.map(f=>`<div class="fname">📄 ${esc(f.name)}</div>`).join('');
+    $('bAllSave').disabled = false; $('bAllSave').textContent = `💾 PDF ${allPdfs.length}개 모두 저장`;
+    toast(`PDF ${allPdfs.length}개 완성! 저장 버튼을 눌러 주세요`);
+  }catch(e){ toast('PDF 만들기 실패: '+e.message); }
+  $('bAll').disabled = false; $('bAll').textContent = '📚 공종별 PDF 한 번에 만들기';
+};
+$('bAllSave').onclick = () => {
+  if(!allPdfs.length) return;
+  if(IOS && navigator.canShare){
+    navigator.share({files:allPdfs}).catch(e=>{ if(e.name!=='AbortError') toast('공유 실패: '+e.message); });
+  } else { allPdfs.forEach((f,i)=>download(f, i*500)); toast(`PDF ${allPdfs.length}개 저장 중…`); }
+};
+const _refreshBox = refreshBox;
+refreshBox = async function(){ await _refreshBox(); showAllPlan(); allPdfs = []; $('allDone').innerHTML=''; $('bAllSave').disabled = true; $('bAllSave').textContent = '💾 PDF 모두 저장'; };
+refreshBox();
+autoTrade();
 }
 </script>
 </body>
