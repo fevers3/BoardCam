@@ -330,7 +330,8 @@ function render(){
   const x = pos[1]==='l' ? 0 : W - bw, y = pos[0]==='b' ? H - bh : 0;
   g.fillStyle = '#fff'; g.fillRect(x,y,bw,bh);
   g.strokeStyle = '#222'; g.lineWidth = lt;
-  const vals = [F[0].value, F[1].value, F[2].value, F[3].value, dateText()];
+  // 보드판 내용에는 앞 번호(01_)를 빼고 표시 — 번호는 파일명에만 씀
+  const vals = [F[0].value, F[1].value, F[2].value, F[3].value.replace(/^\s*\d+_\s*/, ''), dateText()];
   const font = '"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif';
   g.textBaseline = 'middle';
   for(let i=0;i<5;i++){
